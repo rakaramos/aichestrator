@@ -9,9 +9,13 @@ old. A reply in an older thread (for example a request thread from last week)
 is missed by both. Search finds it only after Slack indexes it. So each tick
 reads the replies of every thread that an open ledger item names, directly.
 
-A thread is named by an item when the item text holds a watched channel ID
-followed closely by a Slack ts. Items with status done, closed or merged are
-skipped. The channel list comes from config/watch.json.
+A thread is named by an item when its "channel" and "thread_ts" fields hold a
+watched channel and a Slack ts, or when its text holds a watched channel ID
+(C... or D...) and a Slack ts close together, in either order. Items with status
+done, closed or merged are skipped. The channel list comes from config/watch.json.
+A ts that is a reply (not a thread parent) still returns its thread's replies.
+Each command reads up to 200 replies; when a result says has_more, read the next
+page with its cursor before the tick moves on.
 
 Output: one "<channel> <ts>" line per thread, or with --json a list of fab-mcp
 `slack_read conversations_replies` commands (with `oldest` when given).
@@ -34,14 +38,28 @@ def open_threads():
     with open(path) as f:
         items = json.load(f)
     watched = watched_channels()
+    if not watched:
+        return []
+    ids = "|".join(re.escape(c) for c in sorted(watched))
+    ts_re = r"\d{10}\.\d{6}"
+    # channel then ts, or ts then channel, within a short span of text
+    pairs = [
+        re.compile(rf"({ids})[^\n]{{0,80}}?({ts_re})"),
+        re.compile(rf"({ts_re})[^\n]{{0,80}}?({ids})"),
+    ]
     found = set()
     for item in items:
         if item.get("status") in CLOSED:
             continue
+        # structured fields first: "channel" with "thread_ts"
+        ch, ts = item.get("channel"), item.get("thread_ts")
+        if ch in watched and isinstance(ts, str) and re.fullmatch(ts_re, ts):
+            found.add((ch, ts))
         text = json.dumps(item)
-        for ch, ts in re.findall(r"(C[A-Z0-9]{8,})[^0-9]{1,40}?(1\d{9}\.\d{6})", text):
-            if ch in watched:
-                found.add((ch, ts))
+        for m in pairs[0].finditer(text):
+            found.add((m.group(1), m.group(2)))
+        for m in pairs[1].finditer(text):
+            found.add((m.group(2), m.group(1)))
     return sorted(found)
 
 
@@ -53,7 +71,7 @@ def main(argv):
     if "--json" in argv:
         cmds = []
         for ch, ts in threads:
-            args = {"operation": "conversations_replies", "channel": ch, "ts": ts, "limit": 50}
+            args = {"operation": "conversations_replies", "channel": ch, "ts": ts, "limit": 200}
             if oldest:
                 args["oldest"] = oldest
             cmds.append({"tool": "slack_read", "args": args})
