@@ -21,15 +21,71 @@ message, with its parent in `thread_ts`. So when a result's first message has a
 result says has_more, read the next page with its cursor before the tick moves on.
 
 Output: one "<channel> <ts>" line per thread, or with --json a list of fab-mcp
-`slack_read conversations_replies` commands. They carry no `oldest` filter:
-Slack returns only the named message for a reply ts, and an `oldest` filter could
-hide it, so the parent could not be found. The tick keeps only replies newer than
-the last tick itself.
+`slack_read conversations_replies` commands.
+
+The thread map (state/thread-map.json, local, never committed) keeps what earlier
+ticks learned, so each tick reads each thread once and no read fails:
+- "dead": a ts that Slack answers with `thread_not_found` in that channel (a ts
+  paired with the wrong channel, or a deleted message). fab-mcp stops a command
+  list at its first error, so one dead ts hides every read after it. The script
+  skips dead ts values.
+- "parents": "<channel> <ts>" -> the thread parent ts. The script prints the
+  parent in place of a reply ts, and each parent only once. A parent maps to itself.
+Record what a read shows with:
+  open-threads.py --dead <channel> <ts>
+  open-threads.py --parent <channel> <ts> <parent ts>
+
+`--oldest <ts>` adds an `oldest` filter, but only to threads whose parent is in
+the map. Slack then returns the parent plus the newer replies. A ts that is not
+in the map gets no filter: it can be a reply, and the read must show its
+`thread_ts` first. The tick keeps only replies newer than the last tick itself.
 """
 import json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CLOSED = {"done", "closed", "merged"}
+TS_RE = r"\d{10}\.\d{6}"
+CHANNEL_RE = r"[CDG][A-Z0-9]{8,}"
+
+
+def map_path():
+    return os.path.join(ROOT, "state", "thread-map.json")
+
+
+def load_map():
+    try:
+        with open(map_path()) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        data = {}
+    return {"dead": [list(x) for x in data.get("dead", [])], "parents": dict(data.get("parents", {}))}
+
+
+def save_map(data):
+    data["dead"] = sorted({tuple(x) for x in data["dead"]})
+    os.makedirs(os.path.dirname(map_path()), exist_ok=True)
+    tmp = map_path() + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp, map_path())
+
+
+def resolve(threads, data):
+    """Drop dead ts values, swap a known reply ts for its parent, keep each thread once.
+    Returns (channel, ts, parent_known) tuples."""
+    dead = {tuple(x) for x in data["dead"]}
+    parents = data["parents"]
+    out = {}
+    for ch, ts in threads:
+        if (ch, ts) in dead:
+            continue
+        parent = parents.get(f"{ch} {ts}")
+        if parent:
+            out[(ch, parent)] = True
+        else:
+            out.setdefault((ch, ts), False)
+    return sorted((ch, ts, known) for (ch, ts), known in out.items())
 
 
 def watched_channels():
@@ -47,7 +103,7 @@ def open_threads():
     if not watched:
         return []
     ids = "|".join(re.escape(c) for c in sorted(watched))
-    ts_re = r"\d{10}\.\d{6}"
+    ts_re = TS_RE
     found = set()
     for item in items:
         if item.get("status") in CLOSED:
@@ -99,17 +155,48 @@ def strings(value):
             yield from strings(v)
 
 
+def record(argv):
+    """--dead <channel> <ts> | --parent <channel> <ts> <parent ts>: update the thread map."""
+    kind, vals = argv[0], argv[1:]
+    want = 2 if kind == "--dead" else 3
+    if len(vals) != want or not re.fullmatch(CHANNEL_RE, vals[0]) \
+            or not all(re.fullmatch(TS_RE, v) for v in vals[1:]):
+        print(f"usage: open-threads.py {kind} <channel> <ts>" + (" <parent ts>" if want == 3 else ""),
+              file=sys.stderr)
+        return 2
+    data = load_map()
+    if kind == "--dead":
+        data["dead"].append(vals)
+    else:
+        ch, ts, parent = vals
+        data["parents"][f"{ch} {ts}"] = parent
+        data["parents"][f"{ch} {parent}"] = parent
+    save_map(data)
+    return 0
+
+
 def main(argv):
-    threads = open_threads()
+    if argv and argv[0] in ("--dead", "--parent"):
+        return record(argv)
+    oldest = None
+    if "--oldest" in argv:
+        i = argv.index("--oldest")
+        oldest = argv[i + 1] if i + 1 < len(argv) else ""
+        if not re.fullmatch(rf"{TS_RE}|\d{{10}}", oldest):
+            print("usage: open-threads.py [--json] [--oldest <ts>]", file=sys.stderr)
+            return 2
+    threads = resolve(open_threads(), load_map())
     if "--json" in argv:
         cmds = []
-        for ch, ts in threads:
+        for ch, ts, known in threads:
             args = {"operation": "conversations_replies", "channel": ch, "ts": ts, "limit": 200}
+            if oldest and known:
+                args["oldest"] = oldest
             cmds.append({"tool": "slack_read", "args": args})
         print(json.dumps(cmds))
     else:
-        for ch, ts in threads:
-            print(ch, ts)
+        for ch, ts, known in threads:
+            print(ch, ts, "parent" if known else "unknown")
     return 0
 
 
