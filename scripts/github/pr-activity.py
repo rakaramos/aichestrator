@@ -8,8 +8,10 @@ Prints one line per new item from someone other than the owner, and one line per
 Prints REVIEW-REQ for every open PR where the owner is a requested reviewer, on every run until the owner reviews it,
 and MENTION for every open PR of others that mentions the owner and changed since then.
 Prints nothing when there is no news, so the tick can stay quiet.
+Each `gh api` call gets up to 3 attempts. When a call still fails, the script exits with status 1
+and one error line; the tick then keeps its old GitHub cursor.
 """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -24,9 +26,25 @@ STATUS_MARKERS = (
 )
 
 
+ATTEMPTS = 3
+# Errors that a retry does not fix: the request itself is wrong, or access is missing.
+FINAL_ERRORS = ("HTTP 401", "HTTP 403", "HTTP 404", "HTTP 422")
+
+
 def gh(*args):
-    out = subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=True).stdout
-    return json.loads(out) if out.strip() else []
+    """`gh api` with retries. A transient error (a 5xx, a reset connection, a cut JSON page)
+    stops the whole run otherwise, and the tick then has to keep its old cursor and run again."""
+    for attempt in range(1, ATTEMPTS + 1):
+        proc = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+        error = proc.stderr.strip()
+        if proc.returncode == 0:
+            try:
+                return json.loads(proc.stdout) if proc.stdout.strip() else []
+            except json.JSONDecodeError as e:
+                error = f"bad JSON: {e}"
+        if attempt == ATTEMPTS or any(code in error for code in FINAL_ERRORS):
+            sys.exit(f"gh api {' '.join(args)} failed after {attempt} attempt(s): {error}")
+        time.sleep(2 * attempt)
 
 
 def at(stamp):
