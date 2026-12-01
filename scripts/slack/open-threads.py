@@ -82,7 +82,8 @@ def resolve(threads, data):
             continue
         parent = parents.get(f"{ch} {ts}")
         if parent:
-            out[(ch, parent)] = True
+            if (ch, parent) not in dead:
+                out[(ch, parent)] = True
         else:
             out.setdefault((ch, ts), False)
     return sorted((ch, ts, known) for (ch, ts), known in out.items())
