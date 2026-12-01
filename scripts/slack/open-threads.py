@@ -13,9 +13,11 @@ A thread is named by an item when its "channel" and "thread_ts" fields hold a
 watched channel and a Slack ts, or when its text holds a watched channel ID
 (C... or D...) and a Slack ts close together, in either order. Items with status
 done, closed or merged are skipped. The channel list comes from config/watch.json.
-A ts that is a reply (not a thread parent) still returns its thread's replies.
-Each command reads up to 200 replies; when a result says has_more, read the next
-page with its cursor before the tick moves on.
+A ts can be a reply, not the thread parent. Slack then returns only that one
+message, with its parent in `thread_ts`. So when a result's first message has a
+`thread_ts` that differs from the ts asked, read again with that `thread_ts`
+(and use the parent from then on). Each command reads up to 200 replies; when a
+result says has_more, read the next page with its cursor before the tick moves on.
 
 Output: one "<channel> <ts>" line per thread, or with --json a list of fab-mcp
 `slack_read conversations_replies` commands (with `oldest` when given).
