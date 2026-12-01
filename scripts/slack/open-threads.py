@@ -60,6 +60,11 @@ def open_threads():
             found.add((m.group(1), m.group(2)))
         for m in pairs[1].finditer(text):
             found.add((m.group(2), m.group(1)))
+        # Slack permalinks: /archives/<channel>/p<16 digits>, and ?thread_ts=<ts>
+        for m in re.finditer(rf"/archives/({ids})/p(\d{{10}})(\d{{6}})", text):
+            found.add((m.group(1), f"{m.group(2)}.{m.group(3)}"))
+        for m in re.finditer(rf"/archives/({ids})/p\d{{16}}\?thread_ts=({ts_re})", text):
+            found.add((m.group(1), m.group(2)))
     return sorted(found)
 
 
