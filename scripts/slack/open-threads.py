@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the Slack threads that open ledger items name, as fab-mcp read commands.
 
-Usage: open-threads.py [--oldest TS] [--json]
+Usage: open-threads.py [--json]
 
 Why: `conversations_history` returns only top-level messages, and the 48-hour
 `reply_count` check only sees threads whose parent message is less than 48 hours
@@ -20,7 +20,10 @@ message, with its parent in `thread_ts`. So when a result's first message has a
 result says has_more, read the next page with its cursor before the tick moves on.
 
 Output: one "<channel> <ts>" line per thread, or with --json a list of fab-mcp
-`slack_read conversations_replies` commands (with `oldest` when given).
+`slack_read conversations_replies` commands. They carry no `oldest` filter:
+Slack returns only the named message for a reply ts, and an `oldest` filter could
+hide it, so the parent could not be found. The tick keeps only replies newer than
+the last tick itself.
 """
 import json, os, re, sys
 
@@ -71,16 +74,11 @@ def open_threads():
 
 
 def main(argv):
-    oldest = None
-    if "--oldest" in argv:
-        oldest = argv[argv.index("--oldest") + 1]
     threads = open_threads()
     if "--json" in argv:
         cmds = []
         for ch, ts in threads:
             args = {"operation": "conversations_replies", "channel": ch, "ts": ts, "limit": 200}
-            if oldest:
-                args["oldest"] = oldest
             cmds.append({"tool": "slack_read", "args": args})
         print(json.dumps(cmds))
     else:
