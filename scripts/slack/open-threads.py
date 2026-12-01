@@ -11,7 +11,7 @@ reads the replies of every thread that an open ledger item names, directly.
 
 A thread is named by an item when its "channel" and "thread_ts" fields hold a
 watched channel and a Slack ts, or when its text holds a watched channel ID
-(C... or D...) and a Slack ts close together, in either order. Items with status
+(C... or D...) and Slack ts values in the same string value, or a Slack permalink. Items with status
 done, closed or merged are skipped. The channel list comes from config/watch.json.
 A ts can be a reply, not the thread parent. Slack then returns only that one
 message, with its parent in `thread_ts`. So when a result's first message has a
@@ -47,30 +47,38 @@ def open_threads():
         return []
     ids = "|".join(re.escape(c) for c in sorted(watched))
     ts_re = r"\d{10}\.\d{6}"
-    # channel then ts, or ts then channel, within a short span of text
-    pairs = [
-        re.compile(rf"({ids})[^\n]{{0,80}}?({ts_re})"),
-        re.compile(rf"({ts_re})[^\n]{{0,80}}?({ids})"),
-    ]
     found = set()
     for item in items:
         if item.get("status") in CLOSED:
             continue
-        # structured fields first: "channel" with "thread_ts"
+        # 1. structured fields: "channel" with "thread_ts"
         ch, ts = item.get("channel"), item.get("thread_ts")
         if ch in watched and isinstance(ts, str) and re.fullmatch(ts_re, ts):
             found.add((ch, ts))
-        text = json.dumps(item)
-        for m in pairs[0].finditer(text):
-            found.add((m.group(1), m.group(2)))
-        for m in pairs[1].finditer(text):
-            found.add((m.group(2), m.group(1)))
-        # Slack permalinks: /archives/<channel>/p<16 digits>, and ?thread_ts=<ts>
-        for m in re.finditer(rf"/archives/({ids})/p(\d{{10}})(\d{{6}})", text):
-            found.add((m.group(1), f"{m.group(2)}.{m.group(3)}"))
-        for m in re.finditer(rf"/archives/({ids})/p\d{{16}}\?thread_ts=({ts_re})", text):
-            found.add((m.group(1), m.group(2)))
+        # 2. each string value on its own, so a ts never pairs with the channel
+        #    of another reference in the same item
+        for s in strings(item):
+            # Slack permalinks: /archives/<channel>/p<16 digits>[?thread_ts=<ts>]
+            for m in re.finditer(rf"/archives/({ids})/p(\d{{10}})(\d{{6}})(\?thread_ts=({ts_re}))?", s):
+                found.add((m.group(1), m.group(5) or f"{m.group(2)}.{m.group(3)}"))
+            plain = re.sub(r"https?://\S+", " ", s)
+            chans = set(re.findall(rf"\b({ids})\b", plain))
+            if len(chans) == 1:
+                ch = chans.pop()
+                for ts in re.findall(rf"(?<![\d.])({ts_re})(?![\d])", plain):
+                    found.add((ch, ts))
     return sorted(found)
+
+
+def strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from strings(v)
 
 
 def main(argv):
