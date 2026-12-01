@@ -9,9 +9,10 @@ old. A reply in an older thread (for example a request thread from last week)
 is missed by both. Search finds it only after Slack indexes it. So each tick
 reads the replies of every thread that an open ledger item names, directly.
 
-A thread is named by an item when its "channel" and "thread_ts" fields hold a
-watched channel and a Slack ts, or when its text holds a watched channel ID
-(C... or D...) and Slack ts values in the same string value, or a Slack permalink. Items with status
+A thread is named by an item when one object holds a "channel" key with a
+watched channel and "ts" or "thread" keys with Slack ts values, or when one
+string value holds one watched channel ID and Slack ts values, or a Slack
+permalink. Items with status
 done, closed or merged are skipped. The channel list comes from config/watch.json.
 A ts can be a reply, not the thread parent. Slack then returns only that one
 message, with its parent in `thread_ts`. So when a result's first message has a
@@ -51,10 +52,17 @@ def open_threads():
     for item in items:
         if item.get("status") in CLOSED:
             continue
-        # 1. structured fields: "channel" with "thread_ts"
-        ch, ts = item.get("channel"), item.get("thread_ts")
-        if ch in watched and isinstance(ts, str) and re.fullmatch(ts_re, ts):
-            found.add((ch, ts))
+        # 1. separate fields in one object: a key with "channel" holding a watched
+        #    channel, and keys with "ts" or "thread" holding Slack ts values
+        for obj in objects(item):
+            chans = {v for k, v in obj.items() if "channel" in k.lower() and v in watched}
+            if len(chans) != 1:
+                continue
+            ch = chans.pop()
+            for k, v in obj.items():
+                if re.search(r"(^|_)ts$|thread", k.lower()) and isinstance(v, str):
+                    for ts in re.findall(rf"(?<![\d.])({ts_re})(?![\d])", v):
+                        found.add((ch, ts))
         # 2. each string value on its own, so a ts never pairs with the channel
         #    of another reference in the same item
         for s in strings(item):
@@ -68,6 +76,16 @@ def open_threads():
                 for ts in re.findall(rf"(?<![\d.])({ts_re})(?![\d])", plain):
                     found.add((ch, ts))
     return sorted(found)
+
+
+def objects(value):
+    if isinstance(value, dict):
+        yield value
+        for v in value.values():
+            yield from objects(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from objects(v)
 
 
 def strings(value):
