@@ -62,6 +62,8 @@ TRELLO_ID = re.compile(r"\bTRELLO-([A-Za-z0-9]{8})\b")
 CARD_SHORT = re.compile(r"^[A-Za-z0-9]{8}$")
 CHANNEL = re.compile(r"\b([CDG][A-Z0-9]{8,})\b")
 TS = re.compile(r"\b(\d{10}\.\d{6})\b")
+# A Slack permalink: /archives/<channel>/p<ts without the dot>.
+PERMALINK = re.compile(r"/archives/([CDG][A-Z0-9]{8,})/p(\d{10})(\d{6})\b")
 DATE = re.compile(r"\b(20\d\d-\d\d-\d\d)")
 
 
@@ -130,6 +132,10 @@ def thread_ref(item):
     # Read every field first: the ts and the channel can be in different fields.
     for field in THREAD_FIELDS:
         value = text(item.get(field))
+        m = PERMALINK.search(value)
+        if m and not ts:
+            channel = channel or m.group(1)
+            ts = f"{m.group(2)}.{m.group(3)}"
         if not channel:
             m = CHANNEL.search(value)
             if m:
@@ -229,8 +235,11 @@ def main():
     if "--due" in args and not is_due():
         print("NOT DUE: the last staleness check is less than 7 days old")
         return 0
-    with open(ledger) as f:
-        items = json.load(f)
+    try:
+        with open(ledger) as f:
+            items = json.load(f)
+    except FileNotFoundError:
+        items = []  # a fresh install has no ledger yet (prompts/tick.md starts it as [])
     org = default_org()
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
