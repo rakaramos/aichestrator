@@ -77,7 +77,7 @@ An item without a session link is a defect: start the session first, then answer
 - It lists each open item that is older than 7 days, or has no date, in three groups:
   - **Close candidates:** every linked PR is merged or closed, or the card is archived or in a done list. Check the item. Post the completion reply when one is due (`rules/open-requests.md`), close the item, then archive its session and remove its worktrees ("When the item is done").
   - **Still open:** some linked work is open. Keep the item.
-  - **No deciding link:** read the thread or card that the line names, then close the item or write its next step.
+  - **No deciding link:** no link, or a link that the script could not read. Read the thread or card that the line names, then close the item or write its next step.
 - A reference that the script cannot resolve (a short repo name, a card without access) shows its error on the line. Fix the reference in the ledger item, so the next check can read it.
 - Report the result in the tick output: the items closed and the items kept, one line each.
 

@@ -173,8 +173,8 @@ def find_problems(ledger=LEDGER, store=None):
                 reasons.append("no id")
             if not loop:
                 reasons.append("no loop")
-            elif not sid:
-                reasons.append(f"loop kind '{loop.get('kind')}' has no session id")
+            elif loop.get("kind") != "session" or not sid:
+                reasons.append(f"loop kind '{loop.get('kind')}' is not a session with an id")
             elif loop.get("hidden") or loop.get("kind") in NOT_VISIBLE:
                 reasons.append("hidden scheduled-task run" if (loop.get("hidden") or loop.get("kind") == "scheduled_task") else "background agent")
             else:

@@ -172,13 +172,14 @@ def card_state(card):
 
 
 def verdict(prs, cards):
-    """close (all linked work finished), open (some work open), check (nothing to decide on)."""
+    """close (all linked work finished), open (some work open), check (nothing to decide on,
+    or a reference that could not be read: it could still be open)."""
     states = [s for _, s in prs] + [s for _, s in cards]
     finished = [s for s in states if s in ("merged", "closed", "archived") or s.startswith("done list")]
     unfinished = [s for s in states if s == "open" or s.startswith("open list")]
     if unfinished:
         return "open"
-    if finished:
+    if finished and len(finished) == len(states):
         return "close"
     return "check"
 
@@ -247,7 +248,7 @@ def main():
     groups = (
         ("close", "CLOSE CANDIDATES (all linked work is merged, closed or archived: check, reply if due, close)"),
         ("open", "STILL OPEN (linked work is open)"),
-        ("check", "NO DECIDING LINK (read the thread or card by hand)"),
+        ("check", "NO DECIDING LINK (no link, or a link that could not be read: read the thread or card by hand)"),
     )
     print(f"Open items older than {days} days (or with no date): {len(rows)}")
     for key, title in groups:
