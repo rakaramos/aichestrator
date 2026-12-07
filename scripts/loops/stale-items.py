@@ -117,16 +117,19 @@ def card_refs(item):
 def thread_ref(item):
     """channel/ts of the request thread, when the item names one."""
     channel = item.get("channel") if isinstance(item.get("channel"), str) else None
+    ts = None
+    # Read every field first: the ts and the channel can be in different fields.
     for field in THREAD_FIELDS:
         value = text(item.get(field))
         if not channel:
             m = CHANNEL.search(value)
             if m:
                 channel = m.group(1)
-        m = TS.search(value) if field != "channel" else None
-        if m:
-            return f"{channel or '?'}/{m.group(1)}"
-    return None
+        if not ts and field != "channel":
+            m = TS.search(value)
+            if m:
+                ts = m.group(1)
+    return f"{channel or '?'}/{ts}" if ts else None
 
 
 def pr_state(ref):
