@@ -13,6 +13,7 @@ Rafael's orchestrator agent. It watches Trello, Slack and GitHub, does the test 
 | `state/` (not tracked) | Local runtime state: the open-request ledger `state/open-requests.json`, and later the poller's cursor and inbox. Created on first run. |
 | `scripts/ios/` | WebDriverAgent client and helpers (tap and dump, cover-sheet screenshot, type and send) |
 | `scripts/android/` | adb helpers (UI dump, WebView location after a push tap, close an app like a person) |
+| `scripts/loops/` | Loop checks: open requests without a live, visible session (`hidden-loops.py`, also the owner-turn hook), the weekly staleness check of old items (`stale-items.py`), and worktree cleanup (`cleanup-worktrees.py`) |
 | `scripts/web/` | Chrome DevTools Protocol helpers for app web views (evaluate, capture bearer, Firebase token from heap) |
 | `docs/poller.md` | Plan for an always-on poller that does not depend on one Claude session |
 

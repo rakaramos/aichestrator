@@ -40,8 +40,46 @@ The owner gave standing approval for these loops. Do not ask first, and do not s
 
 - For every open item with a `loop`, check that the loop still runs. A `session` loop: `list_sessions` with `linked: true`, or `get_session` by ID for a `hidden: true` loop. An `agent` loop: its task status.
 - A `hidden: true` loop: promote it on the first owner turn (see "Promote it on the next owner turn" above). Until then, list it at the top of the tick output.
-- Run `scripts/loops/hidden-loops.py` on every tick. It lists each open item without a visible child session: a hidden scheduled-task run, a background agent, or no loop at all (status `open`, `new` or `in_progress`). It exits 1 when the list is not empty. Put the list at the top of the tick output, and send a `PushNotification` for each new entry that asks the owner to reply "promote", so an owner turn comes soon.
-- An item that the orchestrator owns on purpose (for example a thread it only relays) gets `loop: {kind: "orchestrator", reason}`. The script then skips it. Do not use this for work that a session can do.
+- Run `scripts/loops/hidden-loops.py` on every tick. It lists each open item without a visible child session: a hidden scheduled-task run, a background agent, no loop at all (status `open`, `new` or `in_progress`), a loop session that is archived, deleted or not found, and each item that waits for the owner without a live session (see "Items that wait for the owner"). It exits 1 when the list is not empty. Put the list at the top of the tick output, and send a `PushNotification` for each new entry that asks the owner to reply "promote", so an owner turn comes soon.
+  - The script reads the session state from the app's local session store, because a script cannot call the app's session tools. When it cannot tell, its line says "check with get_session" and its last line lists those ids. Check each of them with `get_session` on the same tick.
+  - A loop session that is archived or gone: when its work is done, close the item (completion reply first). Otherwise start a new session with the brief and the line "resume from `PROGRESS.md`".
+- An item that the orchestrator owns on purpose (for example a thread it only relays) gets `loop: {kind: "orchestrator", reason}`. The script then skips it, unless the item waits for the owner. Do not use this for work that a session can do.
+
+## Items that wait for the owner
+
+**Why:** on 2026-12-07 the owner asked "what waits for me" and got about 15 items. Most were stale: their PRs had merged or closed in November. Several had no session, no id, or a session that was archived or gone, although `hidden-loops.py` said "OK". A loop of kind `orchestrator` was accepted for an item that waited for the owner. The owner cannot act on an ask that has no session to open.
+
+An item waits for the owner when its status is `waiting_owner` or `needs_<owner name>`, or when its `blocked_on` or `waiting_on` names the owner (`owner.names` and `owner.github` in `config/watch.json`). "Answers to the owner's questions" does not count: that item waits for someone else.
+
+Each such item has:
+
+1. An `id`.
+2. A `loop` of kind `session` with a session id that is live: not hidden, not archived, not deleted. A loop of kind `orchestrator` is not enough.
+3. In that session, the details and the **exact step for the owner**: what to decide or do, where (a link), and what happens after. The session's last report starts with that step.
+
+When the tick sets an item to wait for the owner, it makes sure the session exists. On a tick, the app refuses `start_session`: use the scheduled-task path above, and promote the run on the next owner turn. Before you start a session, check the live state of the linked PR, card or thread: when the work is already done, close the item instead.
+
+### Answering "what waits for me"
+
+Before the answer, run `scripts/loops/hidden-loops.py` and fix each line it prints for an item that waits for the owner. Then, for each item that waits for the owner, check its live state on this turn (the PR with `gh`, the card, the thread with `conversations_replies`, the session with `get_session`). Close the items whose work is done. List only what is left, one line per item:
+
+- The id, and the session link: `[title](#local_<id>)`.
+- The live state checked on this turn, with the time or link of the check.
+- The exact action for the owner, in one sentence.
+
+An item without a session link is a defect: start the session first, then answer. Do not list an item from the ledger text alone.
+
+## Weekly staleness check
+
+**Why:** open items stayed `waiting_owner` for weeks after their PRs merged or closed, because the tick only read new activity.
+
+- On every tick, run `scripts/loops/stale-items.py --due`. It runs once in 7 days and prints "NOT DUE" otherwise. It keeps the time of the last run in `state/stale-check.json`.
+- It lists each open item that is older than 7 days, or has no date, in three groups:
+  - **Close candidates:** every linked PR is merged or closed, or the card is archived or in a done list. Check the item. Post the completion reply when one is due (`rules/open-requests.md`), close the item, then archive its session and remove its worktrees ("When the item is done").
+  - **Still open:** some linked work is open. Keep the item.
+  - **No deciding link:** read the thread or card that the line names, then close the item or write its next step.
+- A reference that the script cannot resolve (a short repo name, a card without access) shows its error on the line. Fix the reference in the ledger item, so the next check can read it.
+- Report the result in the tick output: the items closed and the items kept, one line each.
 
 ## The guard on owner turns
 
@@ -49,7 +87,7 @@ The owner gave standing approval for these loops. Do not ask first, and do not s
 
 A `UserPromptSubmit` hook in `~/.claude/settings.json` runs `scripts/loops/hidden-loops.py --hook` on every prompt. It acts only when the session folder is this repo. When the list is not empty:
 
-- On an owner turn (a prompt that does not start with "Orchestrator tick:"), it injects "ORCHESTRATOR GUARD — DO THIS FIRST" with the list. Promote every item before you answer the message: `start_session`, archive the hidden run, delete its task (or stop the agent), and record `{kind: "session", id, progress, child_of}`.
+- On an owner turn (a prompt that does not start with "Orchestrator tick:"), it injects "ORCHESTRATOR GUARD — DO THIS FIRST" with the list. Promote every item before you answer the message: `start_session`, archive the hidden run, delete its task (or stop the agent), and record `{kind: "session", id, progress, child_of}`. For an item that waits for the owner or has a dead loop session, first check whether its work is done; close it when it is, else start its session ("Items that wait for the owner").
 - On a tick, it injects the list and the reminder to show it at the top and to send the push notification.
 - **One session per request.** Do not route a new request, or a follow-up that got its own ⏳, into the session of another request. That session has another request's name, so the owner sees the ⏳ and no session for it (2026-11-23, SAMI-082 follow-up sent into the SAMI-167 session). The guard lists two open items with the same session id. Start a session named for the new request and move the shared PR to it. Only when one request is part of another on purpose (the same PR, a sub-task of a larger task) set `loop.folded_into` to the other request's id.
 - A loop that stopped before the item is done: start a new loop with the same brief and the line "resume from `PROGRESS.md`".
