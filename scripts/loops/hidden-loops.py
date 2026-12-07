@@ -50,6 +50,9 @@ CLOSED = {"done", "closed", "merged", "parked", "cancelled", "dropped"}
 ACTIVE = {"open", "new", "in_progress"}
 # Statuses that say the item waits for the owner. "needs_<owner name>" counts too.
 OWNER_STATUSES = {"waiting_owner", "needs_owner"}
+# Words after "<owner>'s" that name an action of the owner, so the item waits for the owner.
+OWNER_ACTIONS = (r"(approval|approve|decision|decide|review|ok|okay|go|go-ahead|sign-off|signoff|yes|"
+                 r"input|reply|answer|call|confirmation|confirm|test|run|action|choice|merge|release|deploy)\b")
 # Fields that name who the item waits for.
 WAIT_FIELDS = ("blocked_on", "waiting_on")
 # A loop kind the owner cannot open as a session.
@@ -94,9 +97,12 @@ def waits_for_owner(item, names):
         if not isinstance(value, str):
             value = json.dumps(value, ensure_ascii=False)
         for name in names:
-            # "Rafael", "Rafael: date", "Wojtek/Rafael" count. "Rafael's questions" does not:
-            # there the item waits for someone else to answer the owner.
+            # "Rafael", "Rafael: date", "Wojtek/Rafael" count. A possessive counts only before
+            # an action of the owner ("Rafael's approval", "the owner's decision"). Other
+            # possessives ("answers to Rafael's questions") wait for someone else.
             if re.search(rf"(?<![\w']){re.escape(name)}\b(?!['’]s)", value, re.I):
+                return True
+            if re.search(rf"(?<![\w']){re.escape(name)}['’]s\s+{OWNER_ACTIONS}", value, re.I):
                 return True
     return False
 
