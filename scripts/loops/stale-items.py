@@ -139,11 +139,15 @@ def thread_ref(item):
 def pr_state(ref):
     """merged, closed, open, or error text. Uses the issues API: it answers for PRs and issues."""
     owner, repo, num = ref
+    err = ""
     for _ in range(3):
-        proc = subprocess.run(
-            ["gh", "api", f"repos/{owner}/{repo}/issues/{num}",
-             "--jq", "{state: .state, merged: .pull_request.merged_at}"],
-            capture_output=True, text=True)
+        try:
+            proc = subprocess.run(
+                ["gh", "api", f"repos/{owner}/{repo}/issues/{num}",
+                 "--jq", "{state: .state, merged: .pull_request.merged_at}"],
+                capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return f"error: gh: {e}"[:100]
         if proc.returncode == 0:
             data = json.loads(proc.stdout)
             if data.get("merged"):

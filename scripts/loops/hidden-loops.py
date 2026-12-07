@@ -123,7 +123,8 @@ class SessionStore:
                 pass
 
     def state(self, sid):
-        """live, archived, deleted, missing, or unknown (the store cannot tell)."""
+        """live, archived, deleted, or unknown (the store cannot tell, or does not list the id:
+        the store can be incomplete, so the tick checks it with get_session)."""
         if not self.found or not sid.startswith("local_"):
             return "unknown"
         if sid in self.deleted:
@@ -138,13 +139,12 @@ class SessionStore:
             return "archived" if data.get("isArchived") else "live"
         if sid in self.archived:
             return "archived"
-        return "missing"
+        return "unknown"
 
 
 SESSION_PROBLEM = {
     "archived": "session {sid} is archived",
     "deleted": "session {sid} is deleted",
-    "missing": "session {sid} is not found",
     "unknown": "session {sid}: state unknown, check with get_session",
 }
 
@@ -240,7 +240,7 @@ OWNER_WAIT_STEPS = (
     "when the work is done, close the item (scripts/loops/stale-items.py lists close candidates). "
     "Otherwise give it an id and a visible session that holds the details and the exact step "
     "for the owner, and record loop {kind:'session', id, progress, child_of}. "
-    "For each 'loop session archived / deleted / not found' item: close it when its work is done, "
+    "For each 'loop session archived / deleted' item: close it when its work is done, "
     "else start a new session with the brief plus 'resume from PROGRESS.md'."
 )
 
@@ -252,6 +252,8 @@ def hook():
         data = {}
     cwd = data.get("cwd") or os.getcwd()
     if os.path.realpath(cwd) != os.path.realpath(ROOT):
+        return 0
+    if not os.path.exists(LEDGER):
         return 0
     problems = find_problems()
     if not problems:
