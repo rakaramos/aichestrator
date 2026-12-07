@@ -236,6 +236,11 @@ def format_list(problems):
     return "\n".join(lines)
 
 
+CHECK_UNKNOWN = (
+    "First check each id on the 'Check with get_session' line with get_session: a live session "
+    "needs no change, so drop its line; treat an archived or not-found one like the lines below. "
+)
+
 OWNER_WAIT_STEPS = (
     "For each 'waits for the owner' item: first check its live state (PR, card, thread); "
     "when the work is done, close the item (scripts/loops/stale-items.py lists close candidates). "
@@ -270,6 +275,7 @@ def hook():
         text = (
             "ORCHESTRATOR GUARD: these open requests have no visible child session:\n"
             f"{listing}\n"
+            + CHECK_UNKNOWN +
             "This turn cannot call start_session (automated turn: a tick or a message from a session or task). Put this list at the top "
             "of the tick output with links, and send one PushNotification per new entry "
             "asking the owner to reply 'promote' so an owner turn can start the child sessions. "
@@ -280,6 +286,7 @@ def hook():
             "ORCHESTRATOR GUARD — DO THIS FIRST, before answering the message: these open "
             "requests have no visible child session:\n"
             f"{listing}\n"
+            + CHECK_UNKNOWN +
             "This is an owner turn, so start_session works. For each hidden run, background agent, item "
             "with no loop, or item that shares a session: start_session "
             "(initiation 'user_asked', context 'fresh', use_worktree false) with the request "
