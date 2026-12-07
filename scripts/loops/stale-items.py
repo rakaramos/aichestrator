@@ -49,6 +49,8 @@ REF_FIELDS = ("pr", "prs", "card", "url", "links", "source", "ask", "title",
 THREAD_FIELDS = ("thread", "thread_ts", "channel", "card", "source", "url")
 # A list name that means the work is finished, for example "Done", "Live 11/2026" or "✅ Release 12.0".
 DONE_LIST = re.compile(r"(\b(done|released|shipped|live|closed|archive)\b|^\W*✅)", re.I)
+# Words that turn a done word into work still to do: "Not Done", "Ready for Release", "To be Shipped".
+NOT_DONE_LIST = re.compile(r"\b(not|to|ready|pending|awaiting|waiting|before|next|todo|planned)\b", re.I)
 # Words before "#N" that are not repository names.
 NOT_REPOS = {"pr", "prs", "issue", "issues", "pull", "build", "ticket", "step", "item"}
 
@@ -72,12 +74,14 @@ def text(value):
 
 
 def default_org():
+    """The org of a short "repo#N" reference: only when exactly one org is configured.
+    With more orgs the reference stays unresolved, so a same-named repo cannot decide it."""
     try:
         with open(WATCH) as f:
             orgs = json.load(f).get("github_orgs") or []
     except (OSError, ValueError):
         orgs = []
-    return orgs[0] if orgs else None
+    return orgs[0] if len(orgs) == 1 else None
 
 
 def item_date(item):
@@ -101,10 +105,9 @@ def pr_refs(item, org):
         for owner, repo, num in PR_FULL.findall(value):
             refs.add((owner, repo, int(num)))
         value = PR_FULL.sub(" ", value)
-        if org:
-            for repo, num in PR_SHORT.findall(value):
-                if repo.lower() not in NOT_REPOS:
-                    refs.add((org, repo, int(num)))
+        for repo, num in PR_SHORT.findall(value):
+            if repo.lower() not in NOT_REPOS:
+                refs.add((org or "?", repo, int(num)))
     return sorted(refs)
 
 
@@ -141,6 +144,8 @@ def thread_ref(item):
 def pr_state(ref):
     """merged, closed, open, or error text. Uses the issues API: it answers for PRs and issues."""
     owner, repo, num = ref
+    if owner == "?":
+        return "error: short repo name and more than one org in config/watch.json"
     err = ""
     for _ in range(3):
         try:
@@ -181,7 +186,8 @@ def card_state(card):
     if data.get("closed"):
         return "archived"
     name = (data.get("list") or {}).get("name") or "?"
-    return ("done list " if DONE_LIST.search(name) else "open list ") + repr(name)
+    done = DONE_LIST.search(name) and not NOT_DONE_LIST.search(name)
+    return ("done list " if done else "open list ") + repr(name)
 
 
 def verdict(prs, cards):
