@@ -16,9 +16,13 @@ with conversations_replies.
 
 Usage:
   stale-items.py [--days 7] [--ledger P] [--json]
-  stale-items.py --due      run only when the last run is 7 or more days ago
-                            (time kept in state/stale-check.json); print
-                            "NOT DUE" and exit 0 otherwise
+  stale-items.py --due      run only when the last completed check is 7 or
+                            more days ago (time kept in state/stale-check.json);
+                            print "NOT DUE" and exit 0 otherwise
+  stale-items.py --mark-done
+                            record the check as completed. Run it only after
+                            every listed item is closed or has its next step,
+                            so an interrupted tick shows the list again.
 
 Exit status: 0 always, unless the ledger cannot be read. Each line that
 cannot be checked says why.
@@ -206,6 +210,10 @@ def main():
     args = sys.argv[1:]
     days = int(args[args.index("--days") + 1]) if "--days" in args else 7
     ledger = args[args.index("--ledger") + 1] if "--ledger" in args else LEDGER
+    if "--mark-done" in args:
+        mark_run()
+        print("Staleness check recorded as completed")
+        return 0
     if "--due" in args and not is_due():
         print("NOT DUE: the last staleness check is less than 7 days old")
         return 0
@@ -240,9 +248,6 @@ def main():
         r["prs"] = [(f"{o}/{n}#{k}", pr_states[(o, n, k)]) for o, n, k in r["prs"]]
         r["cards"] = [(c, card_states[c]) for c in r["cards"]]
         r["verdict"] = verdict(r["prs"], r["cards"])
-
-    if "--due" in args:
-        mark_run()
 
     if "--json" in args:
         print(json.dumps(rows, indent=2, ensure_ascii=False))

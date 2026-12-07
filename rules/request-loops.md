@@ -73,7 +73,8 @@ An item without a session link is a defect: start the session first, then answer
 
 **Why:** open items stayed `waiting_owner` for weeks after their PRs merged or closed, because the tick only read new activity.
 
-- On every tick, run `scripts/loops/stale-items.py --due`. It runs once in 7 days and prints "NOT DUE" otherwise. It keeps the time of the last run in `state/stale-check.json`.
+- On every tick, run `scripts/loops/stale-items.py --due`. It prints "NOT DUE" when the last completed check is less than 7 days old. It keeps that time in `state/stale-check.json`.
+- When every listed item is closed or has its next step, run `scripts/loops/stale-items.py --mark-done`. Until then, `--due` prints the list again on the next tick, so an interrupted tick loses nothing.
 - It lists each open item that is older than 7 days, or has no date, in three groups:
   - **Close candidates:** every linked PR is merged or closed, or the card is archived or in a done list. Check the item. Post the completion reply when one is due (`rules/open-requests.md`), close the item, then archive its session and remove its worktrees ("When the item is done").
   - **Still open:** some linked work is open. Keep the item.
