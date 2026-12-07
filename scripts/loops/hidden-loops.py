@@ -244,7 +244,8 @@ def format_list(problems):
 
 CHECK_UNKNOWN = (
     "First check each id on the 'Check with get_session' line with get_session: a live session "
-    "needs no change, so drop its line; treat an archived or not-found one like the lines below. "
+    "clears only the session part of its line (fix any other defect on that line, such as 'no id'); "
+    "treat an archived or not-found one like the lines below. "
 )
 
 OWNER_WAIT_STEPS = (
