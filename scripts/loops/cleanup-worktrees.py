@@ -6,6 +6,10 @@ Usage:
   cleanup-worktrees.py [--apply] ... --from-progress PROGRESS.md... [--protect PROGRESS.md...]
       --from-progress: every root path a closed loop's notes name, plus the notes' own folder
       --protect: never touch a path that an open loop's notes name
+      A --from-progress file that cannot be read gets a WARN line on stderr and is skipped.
+      A --protect file that cannot be read gets a WARN line too, and its own folder stays
+      protected. Its notes could name other worktrees, so with --apply the script then
+      removes nothing and exits 1: fix or drop that path in the ledger, then run it again.
 
 Without --apply it only prints what it would do (dry run).
 
@@ -149,19 +153,35 @@ def remove(path):
                 os.remove(f)
 
 
-def paths_from_progress(files):
+def paths_from_progress(files, protect=False):
+    """Root paths that the notes name, plus the notes' own folder.
+
+    A notes file that cannot be read gets a warning on stderr and is skipped, so one
+    stale ledger path does not crash the run. With protect=True its own folder is still
+    returned: an open loop's folder stays protected even when its notes are gone.
+    Returns (paths, unreadable files).
+    """
     pat = re.compile(re.escape(ROOT.rstrip("/")) + r"/([A-Za-z0-9._-]+)")
     out = []
+    unreadable = []
     for f in files:
-        with open(f, errors="replace") as fh:
-            for m in pat.finditer(fh.read()):
-                p = os.path.join(ROOT, m.group(1))
-                if os.path.isdir(p) and p not in out:
-                    out.append(p)
+        try:
+            with open(f, errors="replace") as fh:
+                text = fh.read()
+        except OSError as e:
+            print(f"WARN\tskipped {'--protect' if protect else '--from-progress'} {f}: {e.strerror}", file=sys.stderr)
+            unreadable.append(f)
+            if not protect:
+                continue
+            text = ""
+        for m in pat.finditer(text):
+            p = os.path.join(ROOT, m.group(1))
+            if os.path.isdir(p) and p not in out:
+                out.append(p)
         d = os.path.dirname(os.path.abspath(f))
         if os.path.dirname(d) == os.path.realpath(ROOT) and d not in out:
             out.append(d)
-    return out
+    return out, unreadable
 
 
 def main(argv):
@@ -183,9 +203,19 @@ def main(argv):
             protect.append(a)
         else:
             paths.append(os.path.abspath(a))
-    paths += [p for p in paths_from_progress(progress) if p not in paths]
-    kept = set(os.path.realpath(p) for p in paths_from_progress(protect))
+    named, _ = paths_from_progress(progress)
+    paths += [p for p in named if p not in paths]
+    protected, unreadable = paths_from_progress(protect, protect=True)
+    kept = set(os.path.realpath(p) for p in protected)
+    if apply and unreadable:
+        # The missing notes could name other worktrees of an open loop: remove nothing.
+        print("REFUSED: --apply with --protect notes that cannot be read: " + ", ".join(unreadable)
+              + ". Fix or drop these paths in the ledger, then run again.")
+        return 1
     if not paths:
+        if progress:
+            print("Nothing to remove: no --from-progress file names a folder that exists")
+            return 0
         print(__doc__)
         return 2
     total = 0
