@@ -83,9 +83,11 @@ def default_org():
 def item_date(item):
     """The first date in the date fields, else the first date in source or ask."""
     for field in DATE_FIELDS + ("source", "ask"):
-        m = DATE.search(text(item.get(field)))
-        if m:
-            return datetime.strptime(m.group(1), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        for found in DATE.findall(text(item.get(field))):
+            try:
+                return datetime.strptime(found, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            except ValueError:
+                continue  # a date-shaped text that is not a date, for example 2026-11-31
     return None
 
 

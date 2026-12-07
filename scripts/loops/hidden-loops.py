@@ -136,7 +136,7 @@ class SessionStore:
                     data = json.load(f)
             except (OSError, ValueError):
                 return "unknown"
-            return "archived" if data.get("isArchived") else "live"
+            return "archived" if (data.get("isArchived") or sid in self.archived) else "live"
         if sid in self.archived:
             return "archived"
         return "unknown"
