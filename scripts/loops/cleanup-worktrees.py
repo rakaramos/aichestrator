@@ -6,6 +6,8 @@ Usage:
   cleanup-worktrees.py [--apply] ... --from-progress PROGRESS.md... [--protect PROGRESS.md...]
       --from-progress: every root path a closed loop's notes name, plus the notes' own folder
       --protect: never touch a path that an open loop's notes name
+      A notes file that does not exist gets a WARN line on stderr and is skipped. For
+      --protect, its own folder stays protected.
 
 Without --apply it only prints what it would do (dry run).
 
@@ -149,15 +151,28 @@ def remove(path):
                 os.remove(f)
 
 
-def paths_from_progress(files):
+def paths_from_progress(files, protect=False):
+    """Root paths that the notes name, plus the notes' own folder.
+
+    A notes file that does not exist gets a warning on stderr and is skipped, so one
+    stale ledger path does not stop the run. With protect=True its own folder is still
+    returned: an open loop's folder stays protected even when its notes are gone.
+    """
     pat = re.compile(re.escape(ROOT.rstrip("/")) + r"/([A-Za-z0-9._-]+)")
     out = []
     for f in files:
-        with open(f, errors="replace") as fh:
-            for m in pat.finditer(fh.read()):
-                p = os.path.join(ROOT, m.group(1))
-                if os.path.isdir(p) and p not in out:
-                    out.append(p)
+        try:
+            with open(f, errors="replace") as fh:
+                text = fh.read()
+        except OSError as e:
+            print(f"WARN\tskipped {'--protect' if protect else '--from-progress'} {f}: {e.strerror}", file=sys.stderr)
+            if not protect:
+                continue
+            text = ""
+        for m in pat.finditer(text):
+            p = os.path.join(ROOT, m.group(1))
+            if os.path.isdir(p) and p not in out:
+                out.append(p)
         d = os.path.dirname(os.path.abspath(f))
         if os.path.dirname(d) == os.path.realpath(ROOT) and d not in out:
             out.append(d)
@@ -184,8 +199,11 @@ def main(argv):
         else:
             paths.append(os.path.abspath(a))
     paths += [p for p in paths_from_progress(progress) if p not in paths]
-    kept = set(os.path.realpath(p) for p in paths_from_progress(protect))
+    kept = set(os.path.realpath(p) for p in paths_from_progress(protect, protect=True))
     if not paths:
+        if progress:
+            print("Nothing to remove: no --from-progress file names a folder that exists")
+            return 0
         print(__doc__)
         return 2
     total = 0
