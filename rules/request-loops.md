@@ -49,7 +49,7 @@ The owner gave standing approval for these loops. Do not ask first, and do not s
 
 **Why:** on 2026-12-07 the owner asked "what waits for me" and got about 15 items. Most were stale: their PRs had merged or closed in November. Several had no session, no id, or a session that was archived or gone, although `hidden-loops.py` said "OK". A loop of kind `orchestrator` was accepted for an item that waited for the owner. The owner cannot act on an ask that has no session to open.
 
-An item waits for the owner when its status is `waiting_owner` or `needs_<owner name>`, or when its `blocked_on` or `waiting_on` names the owner (`owner.names` and `owner.github` in `config/watch.json`). "Answers to the owner's questions" does not count: that item waits for someone else.
+An item waits for the owner when its status is `waiting_owner` or `needs_<owner name>`, or when its `blocked_on` or `waiting_on` names the owner (the word "owner", and `owner.names` and `owner.github` in `config/watch.json`). "Answers to the owner's questions" does not count: that item waits for someone else.
 
 Each such item has:
 
@@ -108,6 +108,7 @@ On each tick, after the completion reply is posted and the item is closed, clean
    ```
 
    First without `--apply` (dry run), then with `--apply`. The script removes only folders directly under `/Volumes/HD/Developer/worktrees` that have no uncommitted change to a tracked file. It never touches a path that an open item's notes name. It copies each `PROGRESS.md` and the review notes next to it into `state/archive/`, deletes the logs next to it, and deletes the Xcode DerivedData of each removed worktree.
+   A notes path that does not exist gets a `WARN` line and is skipped. With `--apply`, an unreadable `--protect` path stops the run (`REFUSED`): fix or drop that path in the ledger item, then run again.
 3. **Report it in one line** in the tick output: the folders removed, the space reclaimed, and each `KEEP` line with its reason. A `KEEP` for uncommitted changes needs the owner's look; leave it.
 
 So that step 2 finds every folder, each brief tells the loop to name, in its `PROGRESS.md`, every worktree and scratch folder it creates under the worktrees root.

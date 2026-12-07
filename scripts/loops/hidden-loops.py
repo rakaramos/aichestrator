@@ -73,7 +73,8 @@ def owner_names():
             owner = json.load(f).get("owner") or {}
     except (OSError, ValueError):
         owner = {}
-    names = list(owner.get("names") or [])
+    # "owner" itself counts: a blocked_on text often says "owner decision".
+    names = ["owner"] + list(owner.get("names") or [])
     if owner.get("github"):
         names.append(owner["github"])
     return [n for n in names if n]
