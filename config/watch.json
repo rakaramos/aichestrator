@@ -28,5 +28,10 @@
     }
   ],
   "trello": "all notifications of the signed-in member (no board list)",
-  "tick_minutes": 30
+  "tick_minutes": 30,
+  "weekly_summary": {
+    "weekday": "thursday",
+    "utc_offset_hours": -3,
+    "from_hour": 6
+  }
 }

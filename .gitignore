@@ -5,3 +5,4 @@ ev/
 .DS_Store
 config/devices.local.json
 state/
+__pycache__/
