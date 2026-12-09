@@ -13,6 +13,9 @@ The owner gave standing approval for these loops. Do not ask first, and do not s
 ## How to start the loop
 
 1. Call `start_session` with `initiation: "user_asked"`, `context: "fresh"`, a full brief (below) and a `background`.
+   - **Pass `use_worktree: false`.** The orchestrator and most loops run in the workspace root (`/Volumes/HD/Developer`), which is not a Git repository. There the app cannot create a worktree, and it warns the owner that both sessions work on the same files. Each loop makes its own worktree under `/Volumes/HD/Developer/worktrees/` (see "The brief"), so the app worktree is not needed.
+   - Pass `use_worktree: true` only when `cwd` is a Git repository and the brief does not make its own worktree.
+   - A loop that starts a session of its own follows the same rule: `use_worktree: false`, and a brief that names a new worktree folder. The brief says: "do not edit files in another session's worktree".
 2. If the app refuses it (an automated turn, Remote Control, or an untrusted repository), start the session through a one-time scheduled task. The app starts every scheduled-task run as a new session, also when a tick asks for it:
    - Call `create_scheduled_task` with `taskId: "loop-<request-id>"` (lower case), `fireAt` set to 1 minute from now (ISO 8601 with the local offset), a `description`, and a `prompt` that is the full brief plus the background. The run starts fresh, so the prompt must stand alone.
    - Record `kind: "scheduled_task"` and the task ID in the item's `loop` field.
@@ -30,7 +33,7 @@ The owner gave standing approval for these loops. Do not ask first, and do not s
 ## The brief
 
 - The request ID, the channel and thread `ts`, and the ask in the requester's own words.
-- A worktree under `/Volumes/HD/Developer/worktrees/<request-id>-<topic>` and a `PROGRESS.md` there. The loop updates the file after each step, so a new loop can resume from it, and names in it every worktree and scratch folder it creates (the cleanup reads these paths).
+- A worktree under `/Volumes/HD/Developer/worktrees/<request-id>-<topic>` (the loop creates it with `git worktree add`; the app gives none, see `use_worktree: false` above) and a `PROGRESS.md` there. The loop updates the file after each step, so a new loop can resume from it, and names in it every worktree and scratch folder it creates (the cleanup reads these paths).
 - What done looks like, and what needs the owner's yes first: a production deploy or release, a post in the owner's name that is not a completion reply, and a review that the owner must sign.
 - Report to the orchestrator session with `SendMessage`. The loop does not post to Slack; the orchestrator replies in the thread.
 - The global rules: never push to main or master, never force-push, write in Simplified Technical English.
