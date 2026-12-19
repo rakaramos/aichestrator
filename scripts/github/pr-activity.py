@@ -12,6 +12,7 @@ Each `gh api` call gets up to 3 attempts. When a call still fails, the script ex
 and one error line; the tick then keeps its old GitHub cursor.
 """
 import json, os, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -83,6 +84,43 @@ def asks_of_others(org, owner, since):
             print(f"MENTION {pr_ref(pr)} {pr['user']['login']} {pr['title'][:100]}")
 
 
+def pr_lines(pr, owner, since):
+    """The news lines of one open PR of the owner."""
+    lines = []
+    repo = pr["repository_url"].split("/repos/")[1]
+    n = pr["number"]
+    ref = f"{repo.split('/')[1]}#{n}"
+    for r in gh_all(f"repos/{repo}/pulls/{n}/reviews?per_page=100"):
+        if r["user"]["login"] != owner and after(r.get("submitted_at"), since):
+            lines.append(f"REVIEW  {ref} {r['user']['login']} {r['state']} {r['submitted_at']}")
+    for c in gh_all(f"repos/{repo}/pulls/{n}/comments?per_page=100"):
+        if c["user"]["login"] != owner and after(c["created_at"], since):
+            body = " ".join(c["body"].split())[:120]
+            lines.append(f"THREAD  {ref} {c['user']['login']} {c['path']}:{c.get('line')} {body}")
+    for c in gh_all(f"repos/{repo}/issues/{n}/comments?per_page=100"):
+        if c["user"]["login"].endswith("[bot]") and any(m in c["body"] for m in STATUS_MARKERS):
+            continue
+        if c["user"]["login"] != owner and after(c["created_at"], since):
+            body = " ".join(c["body"].split())[:120]
+            lines.append(f"COMMENT {ref} {c['user']['login']} {body}")
+    head = gh(f"repos/{repo}/pulls/{n}")["head"]["sha"]
+    runs = [r for page in gh("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?per_page=100")
+            for r in page.get("check_runs", [])]
+    # Only failures that finished after `since`, so an old red PR is reported once, not on every tick.
+    failed = sorted({r["name"] for r in runs
+                     if r.get("conclusion") in ("failure", "timed_out") and after(r.get("completed_at"), since)})
+    statuses = [x for page in gh("--paginate", "--slurp", f"repos/{repo}/commits/{head}/status?per_page=100")
+                for x in page.get("statuses", [])]
+    failed += sorted({s["context"] for s in statuses if s["state"] in ("failure", "error") and after(s["updated_at"], since)})
+    if failed:
+        lines.append(f"CI-FAIL {ref} {head[:8]} {', '.join(failed)}")
+    return lines
+
+
+# PRs checked at the same time. Small, so the run stays far below GitHub's secondary rate limits.
+WORKERS = 6
+
+
 def main():
     since = at(sys.argv[1])
     if since.tzinfo is None:
@@ -91,34 +129,13 @@ def main():
     owner = cfg["owner"]["github"]
     for org in cfg["github_orgs"]:
         asks_of_others(org, owner, since)
-        for pr in search(f"org:{org} is:pr is:open author:{owner}"):
-            repo = pr["repository_url"].split("/repos/")[1]
-            n = pr["number"]
-            ref = f"{repo.split('/')[1]}#{n}"
-            for r in gh_all(f"repos/{repo}/pulls/{n}/reviews?per_page=100"):
-                if r["user"]["login"] != owner and after(r.get("submitted_at"), since):
-                    print(f"REVIEW  {ref} {r['user']['login']} {r['state']} {r['submitted_at']}")
-            for c in gh_all(f"repos/{repo}/pulls/{n}/comments?per_page=100"):
-                if c["user"]["login"] != owner and after(c["created_at"], since):
-                    body = " ".join(c["body"].split())[:120]
-                    print(f"THREAD  {ref} {c['user']['login']} {c['path']}:{c.get('line')} {body}")
-            for c in gh_all(f"repos/{repo}/issues/{n}/comments?per_page=100"):
-                if c["user"]["login"].endswith("[bot]") and any(m in c["body"] for m in STATUS_MARKERS):
-                    continue
-                if c["user"]["login"] != owner and after(c["created_at"], since):
-                    body = " ".join(c["body"].split())[:120]
-                    print(f"COMMENT {ref} {c['user']['login']} {body}")
-            head = gh(f"repos/{repo}/pulls/{n}")["head"]["sha"]
-            runs = [r for page in gh("--paginate", "--slurp", f"repos/{repo}/commits/{head}/check-runs?per_page=100")
-                    for r in page.get("check_runs", [])]
-            # Only failures that finished after `since`, so an old red PR is reported once, not on every tick.
-            failed = sorted({r["name"] for r in runs
-                             if r.get("conclusion") in ("failure", "timed_out") and after(r.get("completed_at"), since)})
-            statuses = [x for page in gh("--paginate", "--slurp", f"repos/{repo}/commits/{head}/status?per_page=100")
-                        for x in page.get("statuses", [])]
-            failed += sorted({s["context"] for s in statuses if s["state"] in ("failure", "error") and after(s["updated_at"], since)})
-            if failed:
-                print(f"CI-FAIL {ref} {head[:8]} {', '.join(failed)}")
+        prs = search(f"org:{org} is:pr is:open author:{owner}")
+        # map() keeps the PR order. A failed gh call raises SystemExit in its worker,
+        # and the loop raises it again here, so the run still exits 1 with the error line.
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            for lines in pool.map(lambda pr: pr_lines(pr, owner, since), prs):
+                for line in lines:
+                    print(line)
 
 
 if __name__ == "__main__":
